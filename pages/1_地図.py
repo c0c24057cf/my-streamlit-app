@@ -5,7 +5,8 @@ import plotly.graph_objects as go
 import json
 from pathlib import Path
 
-from utils.data_loader import load_data
+from utils.data_loader import TOKYO_WARDS, load_data
+from utils.display import price_column_config, price_in_man
 
 
 # ---------------------------------
@@ -26,34 +27,13 @@ st.write("東京23区の不動産取引価格を地図上で比較できます�
 # データ読み込み
 # ---------------------------------
 
-df = load_data()
-
-# 23区の一覧
-TOKYO_WARDS = [
-    "千代田区", "中央区", "港区", "新宿区",
-    "文京区", "台東区", "墨田区", "江東区",
-    "品川区", "目黒区", "大田区", "世田谷区",
-    "渋谷区", "中野区", "杉並区", "豊島区",
-    "北区", "荒川区", "板橋区", "練馬区",
-    "足立区", "葛飾区", "江戸川区"
-]
-
-# 23区のデータに絞り込む
-df["市区町村名"] = df["市区町村名"].astype(str).str.strip()
-
-df = df[
-    df["市区町村名"].isin(TOKYO_WARDS)
-].copy()
-
-# 取引価格を数値に変換
-df["取引価格（総額）"] = pd.to_numeric(
-    df["取引価格（総額）"],
-    errors="coerce"
+land_type = st.sidebar.selectbox(
+    "土地の種類",
+    ["宅地", "商業地"],
+    key="map_land_type"
 )
 
-# 欠損値・0円のデータを除外
-df = df.dropna(subset=["取引価格（総額）"])
-df = df[df["取引価格（総額）"] > 0]
+df = load_data(land_type)
 
 if df.empty:
     st.error("地図に表示できるデータがありません。")
@@ -78,20 +58,34 @@ ward_avg["rank"] = ward_avg["average_price"].rank(
     method="first"
 )
 
-# 5段階に分類
-ward_avg["category"] = pd.qcut(
-    ward_avg["rank"],
-    q=5,
-    labels=["赤", "橙", "黄", "緑", "青"]
-)
+# 価格順を5段階に分類し、凡例に各区分の実価格を表示
+categories = [
+    "最高価格帯",
+    "高価格帯",
+    "中価格帯",
+    "低価格帯",
+    "最低価格帯"
+]
+
+category_count = min(len(categories), len(ward_avg))
+categories = categories[:category_count]
+
+if category_count == 1:
+    ward_avg["category"] = categories[0]
+else:
+    ward_avg["category"] = pd.qcut(
+        ward_avg["rank"],
+        q=category_count,
+        labels=categories
+    )
 
 # 色の設定
 colors = {
-    "赤": "#e53935",
-    "橙": "#fb8c00",
-    "黄": "#fdd835",
-    "緑": "#43a047",
-    "青": "#1e88e5"
+    "最高価格帯": "#e53935",
+    "高価格帯": "#fb8c00",
+    "中価格帯": "#fdd835",
+    "低価格帯": "#43a047",
+    "最低価格帯": "#1e88e5"
 }
 
 ward_avg["color"] = ward_avg["category"].map(colors)
@@ -178,12 +172,18 @@ fig = go.Figure()
 
 for category, color in colors.items():
 
+    if category not in categories:
+        continue
+
     category_data = ward_avg[
         ward_avg["category"] == category
     ]
 
     if category_data.empty:
         continue
+
+    price_min = price_in_man(category_data["average_price"].min())
+    price_max = price_in_man(category_data["average_price"].max())
 
     fig.add_trace(
         go.Choroplethmap(
@@ -196,6 +196,12 @@ for category, color in colors.items():
                 [1, color]
             ],
             showscale=False,
+            showlegend=True,
+            name=(
+                f"{category} "
+                f"({price_min:,.1f}～{price_max:,.1f}万円)"
+            ),
+            marker_opacity=0.5,
             marker_line_width=1,
             marker_line_color="white",
             customdata=category_data[
@@ -203,7 +209,7 @@ for category, color in colors.items():
             ],
             hovertemplate=(
                 "<b>%{location}</b><br>"
-                "平均取引価格：%{customdata[0]:,.0f}円<br>"
+                "平均取引価格：%{customdata[0]:,.1f}万円<br>"
                 "価格順位：%{customdata[1]:.0f}位"
                 "<extra></extra>"
             )
@@ -227,12 +233,17 @@ fig.update_layout(
         "l": 0,
         "b": 0
     },
-    legend_title_text="価格帯"
+    legend_title_text="平均価格帯",
+    legend={
+        "y": 0.98,
+        "x": 0.02,
+        "bgcolor": "rgba(255,255,255,0.8)"
+    }
 )
 
 st.plotly_chart(
     fig,
-    use_container_width=True
+    width="stretch"
 )
 
 
@@ -256,13 +267,17 @@ ranking = ranking[
 ranking.columns = [
     "順位",
     "区名",
-    "平均取引価格（円）",
+    "平均取引価格（万円）",
     "価格帯"
 ]
 
+ranking["平均取引価格（万円）"] = ranking[
+    "平均取引価格（万円）"
+].map(price_in_man)
+
 st.dataframe(
     ranking,
-    use_container_width=True,
-    hide_index=True
+    width="stretch",
+    hide_index=True,
+    column_config=price_column_config("平均取引価格（万円）")
 )
-

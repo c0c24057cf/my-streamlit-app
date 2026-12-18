@@ -1,8 +1,7 @@
-
 import streamlit as st
 
-from utils.data_loader import load_data
-from utils.analysis import get_ward_summary
+from utils.filters import render_analysis_filters
+from utils.display import format_price
 
 
 st.set_page_config(
@@ -28,8 +27,7 @@ st.write(
 st.divider()
 
 # データ読み込み
-df = load_data()
-ward_summary = get_ward_summary(df)
+df = render_analysis_filters()
 
 # 基本情報
 st.subheader("📊 データ概要")
@@ -43,7 +41,10 @@ with col2:
     st.metric("取引データ数", f"{len(df):,}件")
 
 with col3:
-    st.metric("区の数", f"{df['市区町村名'].nunique()}区")
+    st.metric(
+        "平均取引価格",
+        format_price(df["取引価格（総額）"].mean())
+    )
 
 st.divider()
 
@@ -56,7 +57,7 @@ with col1:
     st.markdown("### 🗺️ 地図")
     st.write(
         "各区の平均取引価格を地図上に表示します。"
-        "円の大きさと色から地域ごとの価格差を比較できます。"
+        "色から地域ごとの価格差を比較できます。"
     )
 
     st.markdown("### 🔎 不動産検索")
